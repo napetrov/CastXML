@@ -156,6 +156,19 @@ Schema
 XML Schema that describes both output formats is available:
 :download:`castxml.xsd`.
 
+Volatile method declarations report ``volatile="1"``.
+
+In native output, constexpr arrays of up to 64 eight-bit ``unsigned char``
+elements report ``initialized_bytes`` when Clang evaluates their initializer.
+Each element is two hexadecimal digits in array order, including any implicit
+zero fill. The ``init`` attribute continues to contain a printed initializer.
+
+With Clang 19 or newer, native output describes pack indexing as
+``PackIndexingType``. A resolved index has a ``type`` reference to the
+selected element. A dependent index has ``dependent="1"``. With template
+output enabled, alias templates and function-template parameters whose type
+is a pack index reference the corresponding node.
+
 Preprocessing
 =============
 
