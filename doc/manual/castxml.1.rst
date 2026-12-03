@@ -97,6 +97,25 @@ Remaining options are given to the internal Clang compiler.
   * Complete C++ records report whether they are aggregates. Implicit and
     defaulted members report their effective non-throwing status when Clang
     has resolved it.
+  * C++20 callable declarations retain dependent ``explicit(...)`` conditions
+    and trailing ``requires`` clauses. With template output enabled, primary
+    class-template methods also report template-head and trailing constraints
+    separately. With Clang 18 or later, explicit C++23 object parameters are
+    marked with ``explicit_object="1"``.
+  * Evaluated ``constexpr`` integer, boolean and enum variables include
+    ``initialized_value`` in decimal and its ``initialized_value_kind``.
+    With template output enabled, variable templates retain their initializer,
+    concrete specializations link to the primary template and any selected
+    partial specialization, and argument nodes occur in parameter order.
+  * With Clang 16 or later, ``ModuleMember`` nodes link named C++20 module
+    declarations to their owning module. The ``exported="1"`` attribute marks
+    declarations in an export context, including those in export blocks.
+  * ``Macro`` nodes describe the active definitions from non-system source
+    files after preprocessing, including definitions in macro-only headers.
+    Each carries its definition location, ordered parameters and replacement
+    tokens. This collection follows the translation unit's preprocessing
+    configuration independently of ``--castxml-start``.
+
   * On Clang 19 and later, complete dynamic classes include their
     complete-object Itanium vtable groups or Microsoft vftables. Address
     points identify the subobjects and their byte offsets. Slots are indexed
