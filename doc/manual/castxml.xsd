@@ -219,6 +219,7 @@
       </xs:element>
       <xs:element name="VTable" type="VTable" minOccurs="0" maxOccurs="unbounded" />
     </xs:sequence>
+    <xs:attribute name="call_operator" type="xs:IDREF" />
     <xs:attributeGroup ref="templateInstance" />
     <xs:attribute name="id" type="xs:ID" />
     <!-- Anonymous records might have an empty name. -->
@@ -402,11 +403,28 @@
       <xs:element name="TypeAliasTemplate" type="Template" />
       <xs:element name="VarTemplate" type="Template" />
       <xs:element name="Concept" type="Template" />
+      <xs:element name="ModuleUnit">
+        <xs:complexType>
+          <xs:attribute name="name" type="xs:string" use="required" />
+          <xs:attribute name="kind" type="xs:string" use="required" />
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="ModuleImport">
+        <xs:complexType>
+          <xs:attribute name="target" type="xs:string" use="required" />
+          <xs:attribute name="module" type="xs:string" />
+          <xs:attribute name="kind" type="xs:string" use="required" />
+          <xs:attribute name="exported" type="xs:int" fixed="1" />
+          <xs:attribute name="fragment" type="xs:string" />
+          <xs:attributeGroup ref="location" />
+        </xs:complexType>
+      </xs:element>
       <xs:element name="ModuleMember">
         <xs:complexType>
           <xs:attribute name="target" type="xs:IDREF" use="required" />
           <xs:attribute name="module" type="xs:string" use="required" />
           <xs:attribute name="exported" type="xs:int" fixed="1" />
+          <xs:attribute name="fragment" type="xs:string" />
         </xs:complexType>
       </xs:element>
       <xs:element name="Macro">

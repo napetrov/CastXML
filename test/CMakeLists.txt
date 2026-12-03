@@ -949,5 +949,19 @@ endif()
 if(LLVM_VERSION_MAJOR VERSION_GREATER_EQUAL 18)
   set(castxml_test_output_extra_arguments --castxml-interface=1)
   castxml_test_output_common(castxml1 cxx c++23 Interface-explicit-object)
+  list(APPEND castxml_test_output_extra_arguments --castxml-templates=1)
+  castxml_test_output_common(castxml1 cxx c++23 Interface-lambda)
 endif()
 unset(castxml_test_output_extra_arguments)
+
+if(LLVM_VERSION_MAJOR VERSION_GREATER_EQUAL 19)
+  find_program(castxml_test_module_compiler NAMES clang++ clang++-${LLVM_VERSION_MAJOR}
+    HINTS "${LLVM_TOOLS_BINARY_DIR}" NO_DEFAULT_PATH)
+  if(castxml_test_module_compiler)
+    add_test(NAME castxml1.c++20.Interface-module-imports
+      COMMAND "${CMAKE_COMMAND}" "-Dcastxml=$<TARGET_FILE:castxml>"
+        "-Dcompiler=${castxml_test_module_compiler}"
+        "-Dwork=${CMAKE_CURRENT_BINARY_DIR}/Interface-module-imports"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/interface-module-imports.cmake")
+  endif()
+endif()

@@ -495,6 +495,9 @@ class ASTVisitor : public ASTVisitorBase
   void ProcessCommentQueue();
   void ProcessFileQueue();
   void OutputMacros();
+#if LLVM_VERSION_MAJOR >= 19
+  void OutputModuleImports(clang::DeclContext const* dc);
+#endif
 
   /** Output start tags on top of xml file. */
   void OutputStartXMLTags();
@@ -1492,6 +1495,14 @@ void ASTVisitor::AddDeclContextMembers(clang::DeclContext const* dc,
         }
         break;
 #endif
+#if LLVM_VERSION_MAJOR >= 19
+      case clang::Decl::Import:
+        if (this->Opts.Interface && this->CTX.getLangOpts().CPlusPlus20) {
+          // Imports are collected separately, independently of --castxml-start.
+          continue;
+        }
+        break;
+#endif
       case clang::Decl::LinkageSpec: {
         this->AddDeclContextMembers(
           static_cast<clang::LinkageSpecDecl const*>(d), emitted);
@@ -1647,6 +1658,55 @@ void ASTVisitor::ProcessCommentQueue()
   }
 }
 
+#if LLVM_VERSION_MAJOR >= 19
+void ASTVisitor::OutputModuleImports(clang::DeclContext const* dc)
+{
+  for (auto const* decl : dc->decls()) {
+    if (auto const* block = clang::dyn_cast<clang::ExportDecl>(decl)) {
+      this->OutputModuleImports(block);
+      continue;
+    }
+    auto const* import = clang::dyn_cast<clang::ImportDecl>(decl);
+    if (!import || import->isImplicit() || import->isFromASTFile()) {
+      continue;
+    }
+    auto const* target = import->getImportedModule();
+    if (!target || !(target->isNamedModuleUnit() || target->isHeaderUnit())) {
+      continue;
+    }
+    auto const* owner = import->getOwningModule();
+    auto const* unit = this->CTX.getCurrentNamedModule();
+    this->OS << "  <ModuleImport target=\"" << encodeXML(target->getFullModuleName())
+             << "\"";
+    if (unit) {
+      this->OS << " module=\"" << encodeXML(unit->getFullModuleName()) << "\"";
+    }
+    if (target->isHeaderUnit()) {
+      this->OS << " kind=\"header-unit\"";
+    } else if (target->isModulePartition()) {
+      this->OS << " kind=\"partition\"";
+    } else {
+      this->OS << " kind=\"named\"";
+    }
+    // Clang represents an export-import as an ImportDecl at file scope
+    // and records its re-export on the owning module.
+    if (owner && std::any_of(owner->Exports.begin(), owner->Exports.end(),
+                             [target](clang::Module::ExportDecl const& entry) {
+                               return entry.getPointer() == target;
+                             })) {
+      this->OS << " exported=\"1\"";
+    }
+    if (owner && owner->isPrivateModule()) {
+      this->OS << " fragment=\"private\"";
+    } else if (owner && owner->isGlobalModule()) {
+      this->OS << " fragment=\"global\"";
+    }
+    this->PrintLocationAttribute(import);
+    this->OS << "/>\n";
+  }
+}
+#endif
+
 void ASTVisitor::OutputMacros()
 {
   auto& preprocessor = this->CI.getPreprocessor();
@@ -1719,12 +1779,21 @@ void ASTVisitor::OutputDecl(clang::Decl const* d, DumpNode const* dn)
 {
 #if LLVM_VERSION_MAJOR >= 16
   if (this->Opts.Interface && clang::isa<clang::NamedDecl>(d)) {
-    auto const* module = d->getOwningModule();
-    if (module && module->isNamedModule()) {
+    auto const* owner = d->getOwningModule();
+    auto const* module = owner;
+    if (owner && (owner->isGlobalModule() || owner->isPrivateModule())) {
+      module = owner->getTopLevelModule();
+    }
+    if (module && module->isNamedModuleUnit()) {
       this->OS << "  <ModuleMember target=\"_" << dn->Index << "\" module=\""
                << encodeXML(module->getFullModuleName()) << "\"";
       if (d->isInExportDeclContext()) {
         this->OS << " exported=\"1\"";
+      }
+      if (owner->isExplicitGlobalModule()) {
+        this->OS << " fragment=\"global\"";
+      } else if (owner->isPrivateModule()) {
+        this->OS << " fragment=\"private\"";
       }
       this->OS << "/>\n";
     }
@@ -1815,7 +1884,9 @@ ASTVisitor::DumpId ASTVisitor::GetContextIdRef(clang::DeclContext const* dc)
 {
   while (dc->isInlineNamespace()
 #if LLVM_VERSION_MAJOR >= 16
-         || (this->Opts.Interface && clang::isa<clang::ExportDecl>(dc))
+         || (this->Opts.Interface &&
+             (clang::isa<clang::ExportDecl>(dc) ||
+              clang::isa<clang::LinkageSpecDecl>(dc)))
 #endif
   ) {
     dc = dc->getParent();
@@ -3487,6 +3558,17 @@ void ASTVisitor::OutputRecordDecl(clang::RecordDecl const* d,
     }
     this->PrintNameAttribute(rso.str());
   }
+  if (this->Opts.Interface && dx && dx->isLambda()) {
+    auto const* call = dx->getLambdaCallOperator();
+    auto const* generic = call->getDescribedFunctionTemplate();
+    if (!generic || this->Opts.Templates) {
+      auto const* callable = generic ? static_cast<clang::Decl const*>(generic)
+                                     : static_cast<clang::Decl const*>(call);
+      if (DumpId id = this->AddDeclDumpNode(callable, false)) {
+        this->OS << " call_operator=\"_" << id << "\"";
+      }
+    }
+  }
   clang::AccessSpecifier access = clang::AS_none;
   if (clang::ClassTemplateSpecializationDecl const* dxts =
         clang::dyn_cast<clang::ClassTemplateSpecializationDecl>(d)) {
@@ -4400,6 +4482,20 @@ void ASTVisitor::HandleTranslationUnit(clang::TranslationUnitDecl const* tu)
   this->ProcessCommentQueue();
 
   if (this->Opts.Interface) {
+#if LLVM_VERSION_MAJOR >= 19
+    if (this->CTX.getLangOpts().CPlusPlus20) {
+      auto const* module = this->CTX.getCurrentNamedModule();
+      if (module) {
+        this->OS << "  <ModuleUnit name=\"" << encodeXML(module->getFullModuleName())
+                 << "\"";
+        auto kind = module->isModulePartition()
+          ? (module->isModuleInterfaceUnit() ? "interface-partition" : "implementation-partition")
+          : (module->isModuleInterfaceUnit() ? "interface" : "implementation");
+        this->OS << " kind=\"" << kind << "\"/>\n";
+      }
+      this->OutputModuleImports(tu);
+    }
+#endif
     this->OutputMacros();
   }
 
